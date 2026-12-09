@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#123d33"><title>Просто чат</title>
+<meta name="theme-color" content="#123d33"><title>Мессенджер (BETA)</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -75,20 +75,20 @@ textarea:focus{border-color:var(--green2);box-shadow:0 0 0 3px rgba(27,86,72,.18
  .top{display:none}#log{padding:8px 16px 16px}.comp{padding:10px 16px calc(12px + env(safe-area-inset-bottom))}}
 </style></head><body>
 <div id="login">
- <section class="intro"><h1>Просто чат</h1>
+ <section class="intro"><h1>Мессенджер (BETA)</h1>
   <ul><li><b>Шифрование на вашем устройстве</b><span>Сообщения шифруются до отправки. Сервер хранит только зашифрованный текст.</span></li>
   <li><b>Вход по фразе комнаты</b><span>Регистрация не нужна. Кто знает фразу, тот входит в комнату.</span></li>
   <li><b>Работает в браузере</b><span>Без установки, на телефоне и на компьютере.</span></li></ul></section>
  <section class="formwrap"><div class="form">
-  <h2>Вход в комнату</h2><p>Введите имя и общую фразу вашей команды.</p>
-  <div class="field"><label for="nick">Имя</label><input id="nick" type="text" maxlength="24" autocomplete="off"></div>
-  <div class="field"><label for="phrase">Фраза комнаты</label><input id="phrase" type="password" autocomplete="off">
+  <h2>Войти</h2><p>Введите Ваш логин и код переписки</p>
+  <div class="field"><label for="nick">Логин</label><input id="nick" type="text" maxlength="24" autocomplete="off"></div>
+  <div class="field"><label for="phrase">Код переписки</label><input id="phrase" type="password" autocomplete="off">
    <div class="hint">От 6 символов. Фразу нельзя восстановить, сохраните её отдельно.</div></div>
   <label class="rem"><input type="checkbox" id="rem" checked>Запомнить на этом устройстве</label>
   <button class="btn full" id="enter">Войти</button><div id="err"></div></div></section>
 </div>
 <div id="chat" class="hide">
- <aside class="rail"><div class="brand">Просто чат</div>
+ <aside class="rail"><div class="brand">Мессенджер (BETA)</div>
   <div class="roomblock"><div class="sect">Комната</div><div class="val" id="roomName"></div></div>
   <div class="whoblock"><div class="sect">Вы вошли как</div><div class="who-me"><div class="av" id="av"></div><div class="val" id="me"></div></div></div>
   <div class="status" id="state"></div>
