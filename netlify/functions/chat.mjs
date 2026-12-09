@@ -25,7 +25,7 @@ export default async (req) => {
 
   if (req.method === "POST") {
     const body = await req.text();
-    if (!body || body.length > 20000) return json({ error: "bad size" }, 413);
+    if (!body || body.length > 15 * 1024 * 1024) return json({ error: "bad size" }, 413);
     const now = Date.now();
     const k = `${r}/${dayOf(now)}/${String(now).padStart(13, "0")}-${Math.random().toString(36).slice(2, 7)}`;
     await store.set(k, body);

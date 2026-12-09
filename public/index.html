@@ -49,11 +49,22 @@ button,textarea,input{font:inherit;color:inherit}.hide{display:none!important}
 .hd{display:flex;gap:10px;align-items:baseline}.who{font-weight:600}
 time{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
 .tx{white-space:pre-wrap;overflow-wrap:anywhere}
+.msg-tools{display:flex;gap:10px;align-items:center;margin-top:5px;font-size:12px;color:var(--mute)}
+.msg-tools button{border:0;background:transparent;color:var(--mute);padding:0;cursor:pointer;font-size:12px}
+.msg-tools button:hover{color:#b3261e}.receipt{font-size:12px;color:var(--mute)}
+.attachments{display:grid;gap:7px;margin-top:8px}.attachments img{display:block;max-width:min(360px,100%);max-height:300px;border-radius:8px;object-fit:contain}
+.attachments video,.attachments audio{max-width:min(360px,100%)}.attachment-link{display:inline-block;color:var(--green2);overflow-wrap:anywhere}
+.deleted{color:var(--mute);font-style:italic}
 .day{display:flex;align-items:center;gap:14px;color:var(--mute);font-size:13px;max-width:780px;width:100%;margin:14px auto 6px}
 .day::before,.day::after{content:"";flex:1;height:1px;background:var(--line)}
 .empty{margin:auto;text-align:center;color:var(--mute)}
 .comp{padding:14px 28px calc(16px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
-#f{display:flex;gap:10px;align-items:flex-end;max-width:780px;margin:0 auto}
+#f{display:flex;flex-direction:column;gap:9px;align-items:stretch;max-width:780px;margin:0 auto}
+.compose-line{display:flex;gap:10px;align-items:flex-end;width:100%}
+#attach{height:42px;width:44px;flex:none;border:1px solid var(--line);background:var(--bg);border-radius:8px;cursor:pointer;font-size:20px}
+#send{display:block;min-width:180px;align-self:center}
+#files{display:none}
+.file-list{font-size:13px;color:var(--mute);overflow-wrap:anywhere;max-width:780px}
 textarea{flex:1;resize:none;max-height:150px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;outline:none}
 textarea:focus{border-color:var(--green2);box-shadow:0 0 0 3px rgba(27,86,72,.18)}
 @media(max-width:820px){
@@ -85,12 +96,12 @@ textarea:focus{border-color:var(--green2);box-shadow:0 0 0 3px rgba(27,86,72,.18
  <div class="main">
   <div class="top"><b>Общий чат</b><span>Сообщения шифруются на вашем устройстве</span></div>
   <div id="log"></div>
-  <div class="comp"><form id="f"><textarea id="txt" rows="1" placeholder="Напишите сообщение" maxlength="4000"></textarea><button class="btn">Отправить</button></form></div>
+  <div class="comp"><form id="f"><div class="compose-line"><button type="button" id="attach" aria-label="Добавить вложения" title="Добавить вложения">＋</button><input id="files" type="file" multiple accept="image/*,video/*,audio/*,.pdf,.txt,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip"><textarea id="txt" rows="1" placeholder="Напишите сообщение" maxlength="4000"></textarea></div><div id="fileList" class="file-list"></div><button class="btn" id="send" type="submit">Отправить</button></form></div>
  </div></div>
 <script>
 (function(){"use strict";
 var API="/api/chat",$=function(i){return document.getElementById(i)};
-var room="",key=null,nick="",last="",seen={},timer=null,unread=0,baseTitle=document.title;
+var room="",key=null,nick="",last="",seen={},timer=null,unread=0,baseTitle=document.title, messageNodes={}, receiptSent={}, selectedFiles=[], pendingRead={};
 var enc=new TextEncoder(),dec=new TextDecoder();
 function hex(b){return Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,"0")}).join("")}
 function b64(u){var s="";u.forEach(function(c){s+=String.fromCharCode(c)});return btoa(s)}
@@ -112,18 +123,58 @@ function add(k,m,mine,live){
  var empty=log.querySelector(".empty");if(empty)empty.remove();
  var d=new Date(m.ts),day=d.toLocaleDateString("ru",{day:"numeric",month:"long"});
  if(day!==lastDay){lastDay=day;var dv=document.createElement("div");dv.className="day";dv.textContent=day;log.appendChild(dv)}
- var w=document.createElement("div");w.className="row"+(mine?" me":"")+(live?" in":"");
- var av=document.createElement("div");av.className="av";av.style.background=col(m.n);av.textContent=ini(m.n);
+ var w=document.createElement("div");w.className="row"+(mine?" me":"")+(live?" in":"");w.dataset.mid=m.mid||k;
+ var av=document.createElement("div");av.className="av";av.style.background=col(m.n||"?");av.textContent=ini(m.n||"?");
  var bd=document.createElement("div");bd.className="bd";
  var hd=document.createElement("div");hd.className="hd";
- var who=document.createElement("span");who.className="who";who.textContent=mine?m.n+" (вы)":m.n;
+ var who=document.createElement("span");who.className="who";who.textContent=mine?(m.n||"Вы")+" (вы)":(m.n||"Участник");
  var t=document.createElement("time");t.textContent=d.toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit"});
  hd.appendChild(who);hd.appendChild(t);
- var tx=document.createElement("div");tx.className="tx";tx.textContent=m.t;
- bd.appendChild(hd);bd.appendChild(tx);w.appendChild(av);w.appendChild(bd);
- log.appendChild(w);if(stick)log.scrollTop=log.scrollHeight;
- if(!mine&&live&&document.hidden){unread++;document.title="("+unread+") "+baseTitle}
+ var tx=document.createElement("div");tx.className="tx";tx.textContent=m.t||"";
+ bd.appendChild(hd);bd.appendChild(tx);
+ if(Array.isArray(m.a)&&m.a.length){
+  var wrap=document.createElement("div");wrap.className="attachments";
+  m.a.forEach(function(a){
+   if(!a||typeof a.data!=="string"||typeof a.name!=="string")return;
+   var mime=a.type||"application/octet-stream";
+   if(/^image\/(png|jpeg|gif|webp|bmp|svg\+xml)$/i.test(mime)){
+    var im=document.createElement("img");im.src=a.data;im.alt=a.name;wrap.appendChild(im);
+   }else if(/^video\/(mp4|webm|ogg)$/i.test(mime)){
+    var vd=document.createElement("video");vd.controls=true;vd.src=a.data;wrap.appendChild(vd);
+   }else if(/^audio\/(mpeg|mp3|ogg|wav|webm|mp4|aac)$/i.test(mime)){
+    var au=document.createElement("audio");au.controls=true;au.src=a.data;wrap.appendChild(au);
+   }
+   var link=document.createElement("a");link.className="attachment-link";link.href=a.data;link.download=a.name;link.textContent="📎 "+a.name;wrap.appendChild(link);
+  });
+  bd.appendChild(wrap);
+ }
+ var tools=document.createElement("div");tools.className="msg-tools";
+ var status=document.createElement("span");status.className="receipt";status.textContent=mine?"✓ Отправлено":"";
+ if(mine)status.dataset.statusMid=m.mid||k;
+ tools.appendChild(status);
+ var del=document.createElement("button");del.type="button";del.textContent="Удалить";del.dataset.deleteMid=m.mid||k;tools.appendChild(del);
+ bd.appendChild(tools);w.appendChild(av);w.appendChild(bd);log.appendChild(w);messageNodes[m.mid||k]=w;
+ if(stick)log.scrollTop=log.scrollHeight;
+ if(!mine&&live&&document.hidden){
+  unread++;document.title="("+unread+") "+baseTitle;
+  if("Notification" in window&&Notification.permission==="granted"){
+   try{new Notification("Новое сообщение — "+(m.n||"Участник"),{body:(m.t||"Вложение").slice(0,160),tag:"prosto-chat-"+(m.mid||k)})}catch(e){}
+  }
+ }
  return w;
+}
+async function control(o){
+ try{var r=await fetch(API+"?r="+room,{method:"POST",body:await seal(o)});if(!r.ok)throw 0}catch(e){}
+}
+function handleControl(m){
+ if(m.type==="receipt"){
+  var node=messageNodes[m.mid];if(node){var s=node.querySelector("[data-status-mid]");if(s)s.textContent="✓✓ Прочитано"}
+ }else if(m.type==="delete"){
+  var target=messageNodes[m.mid];if(target){var tx=target.querySelector(".tx");if(tx){tx.textContent="Сообщение удалено";tx.classList.add("deleted")}
+   var att=target.querySelector(".attachments");if(att)att.remove();
+   var tools=target.querySelector(".msg-tools");if(tools)tools.remove();
+  }
+ }
 }
 function setState(ok){$("state").innerHTML='<i class="dot'+(ok?"":" off")+'"></i>'+(ok?"Соединение установлено":"Нет соединения")}
 var myId=(function(){try{var v=localStorage.getItem("bbid");if(!v){v=Math.random().toString(36).slice(2,10);localStorage.setItem("bbid",v)}return v}catch(e){return Math.random().toString(36).slice(2,8)}})();
@@ -140,7 +191,15 @@ async function loop(id){
    for(var i=0;i<list.length;i++){var m=await open(list[i].v);if(list[i].k>last)last=list[i].k;if(m)out.push({k:list[i].k,m:m})}
    if(id!==loopId)return;
    out.sort(function(a,b){return a.m.ts-b.m.ts});
-   out.forEach(function(x){add(x.m.mid||x.k,x.m,x.m.id===myId,loaded)});
+   out.forEach(function(x){
+    var m=x.m;
+    if(m.type==="receipt"||m.type==="delete"){handleControl(m);return}
+    var mine=m.id===myId;add(m.mid||x.k,m,mine,loaded);
+    if(!mine&&m.mid&&!receiptSent[m.mid]){
+     if(document.hidden)pendingRead[m.mid]=1;
+     else{receiptSent[m.mid]=1;control({type:"receipt",mid:m.mid,id:myId,ts:Date.now()})}
+    }
+   });
    if(!loaded){loaded=true;if(!log.children.length)log.innerHTML='<div class="empty">Сообщений пока нет.<br>Напишите первым.</div>'}
    if(document.hidden)await sleep(10000);
   }catch(e){if(id!==loopId)return;setState(false);await sleep(3000)}
@@ -155,25 +214,60 @@ async function start(p,n,remember){
  try{if(remember)localStorage.setItem("bb",JSON.stringify({n:nick,p:p}));else localStorage.removeItem("bb")}catch(e){}
  $("roomName").textContent="Комната "+room.slice(0,4);
  $("login").classList.add("hide");$("chat").classList.remove("hide");
- log.innerHTML="";seen={};last="";lastDay="";loaded=false;restart();
+ log.innerHTML="";seen={};messageNodes={};receiptSent={};pendingRead={};last="";lastDay="";loaded=false;restart();
 }
-$("enter").onclick=function(){start($("phrase").value,$("nick").value,$("rem").checked)};
+$("enter").onclick=function(){
+ if("Notification" in window&&Notification.permission==="default"){try{Notification.requestPermission()}catch(e){}}
+ start($("phrase").value,$("nick").value,$("rem").checked)
+};
 $("phrase").addEventListener("keydown",function(e){if(e.key==="Enter")$("enter").click()});
 $("exit").onclick=function(){loopId++;try{localStorage.removeItem("bb")}catch(e){}$("chat").classList.add("hide");$("login").classList.remove("hide");$("phrase").value="";key=null};
 async function send(){
- var t=$("txt").value.trim();if(!t||!key)return;$("txt").value="";grow();
- var m={n:nick,t:t,ts:Date.now(),id:myId,mid:Math.random().toString(36).slice(2,10)};
- var w=add(m.mid,m,true,false);   // сообщение появляется сразу, до ответа сервера
+ var t=$("txt").value.trim(),files=selectedFiles.slice();if((!t&&!files.length)||!key)return;
+ var attachments=[];
+ try{
+  for(var i=0;i<files.length;i++){
+   var f=files[i];if(f.size>3*1024*1024)throw new Error("Файл «"+f.name+"» больше 3 МБ.");
+   var data=await new Promise(function(resolve,reject){var rd=new FileReader();rd.onload=function(){resolve(rd.result)};rd.onerror=reject;rd.readAsDataURL(f)});
+   attachments.push({name:f.name,type:f.type||"application/octet-stream",data:data});
+  }
+  if(files.reduce(function(n,f){return n+f.size},0)>3*1024*1024)throw new Error("Суммарный размер вложений — максимум 3 МБ на сообщение.");
+ }catch(err){alert(err.message||"Не удалось прочитать вложение.");return}
+ $("txt").value="";selectedFiles=[];$("files").value="";renderFiles();grow();
+ var m={n:nick,t:t,ts:Date.now(),id:myId,mid:Math.random().toString(36).slice(2,10),a:attachments};
+ var w=add(m.mid,m,true,false);
  try{
   var r=await fetch(API+"?r="+room,{method:"POST",body:await seal(m)});
   if(!r.ok)throw 0;setState(true);
- }catch(e){if(w)w.remove();delete seen[m.mid];setState(false);$("txt").value=t;grow();$("txt").focus()}
+ }catch(e){if(w)w.remove();delete seen[m.mid];delete messageNodes[m.mid];setState(false);$("txt").value=t;selectedFiles=files;renderFiles();grow();$("txt").focus()}
 }
 $("f").addEventListener("submit",function(e){e.preventDefault();send()});
 $("txt").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&matchMedia("(hover:hover)").matches){e.preventDefault();send()}});
+$("attach").onclick=function(){$("files").click()};
+$("files").addEventListener("change",function(){
+ var incoming=Array.from($("files").files||[]);
+ selectedFiles=selectedFiles.concat(incoming);
+ $("files").value="";renderFiles();
+});
+function renderFiles(){
+ $("fileList").textContent=selectedFiles.length?selectedFiles.map(function(f){return f.name+" ("+Math.ceil(f.size/1024)+" КБ)"}).join(" · "):"";
+}
+log.addEventListener("click",function(e){
+ var b=e.target.closest("[data-delete-mid]");if(!b)return;
+ var mid=b.dataset.deleteMid;
+ if(!confirm("Удалить это сообщение у всех участников комнаты?"))return;
+ handleControl({type:"delete",mid:mid});
+ control({type:"delete",mid:mid,id:myId,ts:Date.now()});
+});
 function grow(){var t=$("txt");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,140)+"px"}
 $("txt").addEventListener("input",grow);
-document.addEventListener("visibilitychange",function(){if(!document.hidden){unread=0;document.title=baseTitle;if(key)restart()}});
+document.addEventListener("visibilitychange",function(){
+ if(!document.hidden){
+  unread=0;document.title=baseTitle;
+  Object.keys(pendingRead).forEach(function(mid){if(!receiptSent[mid]){receiptSent[mid]=1;control({type:"receipt",mid:mid,id:myId,ts:Date.now()})}});
+  pendingRead={};if(key)restart();
+ }
+});
 try{var s=JSON.parse(localStorage.getItem("bb")||"null");if(s&&s.p){$("nick").value=s.n;$("phrase").value=s.p;start(s.p,s.n,true)}}catch(e){}
 })();
 </script></body></html>
