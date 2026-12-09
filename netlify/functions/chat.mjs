@@ -1,4 +1,5 @@
 import { getStore } from "@netlify/blobs";
+import webpush from "web-push";
 
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -29,6 +30,32 @@ export default async (req) => {
     const now = Date.now();
     const k = `${r}/${dayOf(now)}/${String(now).padStart(13, "0")}-${Math.random().toString(36).slice(2, 7)}`;
     await store.set(k, body);
+
+    // Push is an optional side channel: the normal message write succeeds even if push is unavailable.
+    const senderDevice = req.headers.get("x-chat-device") || "";
+    const publicKey = process.env.VAPID_PUBLIC_KEY;
+    const privateKey = process.env.VAPID_PRIVATE_KEY;
+    const subject = process.env.VAPID_SUBJECT || "mailto:admin@example.com";
+    if (senderDevice && publicKey && privateKey) {
+      try {
+        webpush.setVapidDetails(subject, publicKey, privateKey);
+        const subscriptions = await store.list({ prefix: `${r}/push/` });
+        const payload = JSON.stringify({ title: "Новое сообщение", body: "У вас новое сообщение", url: "/" });
+        await Promise.all(subscriptions.blobs.map(async (blob) => {
+          try {
+            const saved = JSON.parse(await store.get(blob.key, { type: "text" }));
+            if (!saved || saved.deviceId === senderDevice || !saved.subscription) return;
+            await webpush.sendNotification(saved.subscription, payload, { TTL: 60 * 60 });
+          } catch (err) {
+            if (err && (err.statusCode === 404 || err.statusCode === 410)) {
+              await store.delete(blob.key).catch(() => {});
+            }
+          }
+        }));
+      } catch (err) {
+        // Do not change the result of the existing chat API if push delivery fails.
+      }
+    }
     return json({ k });
   }
 

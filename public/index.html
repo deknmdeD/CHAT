@@ -39,6 +39,7 @@ button,textarea,input{font:inherit;color:inherit}.hide{display:none!important}
 .dot{width:9px;height:9px;border-radius:50%;background:#58d39b;display:inline-block;flex:none}.dot.off{background:#e8a33c}
 .out{margin-top:auto;background:transparent;border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:8px;height:40px;cursor:pointer;font-weight:500}
 .out:hover{background:rgba(255,255,255,.1)}
+#pushEnable{border-color:rgba(255,255,255,.55);padding:0 10px;white-space:nowrap;font-size:13px}
 .main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .top{padding:16px 28px;background:var(--card);border-bottom:1px solid var(--line)}
 .top b{font-weight:600;font-size:16px;display:block}.top span{font-size:13px;color:var(--mute)}
@@ -92,6 +93,7 @@ textarea:focus{border-color:var(--green2);box-shadow:0 0 0 3px rgba(27,86,72,.18
   <div class="roomblock"><div class="sect">Комната</div><div class="val" id="roomName"></div></div>
   <div class="whoblock"><div class="sect">Вы вошли как</div><div class="who-me"><div class="av" id="av"></div><div class="val" id="me"></div></div></div>
   <div class="status" id="state"></div>
+  <button class="out" id="pushEnable" type="button">Включить уведомления</button>
   <button class="out" id="exit">Выйти</button></aside>
  <div class="main">
   <div class="top"><b>Общий чат</b><span>Сообщения шифруются на вашем устройстве</span></div>
@@ -106,6 +108,30 @@ var enc=new TextEncoder(),dec=new TextDecoder();
 function hex(b){return Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,"0")}).join("")}
 function b64(u){var s="";u.forEach(function(c){s+=String.fromCharCode(c)});return btoa(s)}
 function unb64(s){return Uint8Array.from(atob(s),function(c){return c.charCodeAt(0)})}
+function urlB64Bytes(s){var p="=".repeat((4-s.length%4)%4);return Uint8Array.from(atob((s+p).replace(/-/g,"+").replace(/_/g,"/")),function(c){return c.charCodeAt(0)})}
+var swRegistration=null;
+async function registerPushWorker(){
+ if(!("serviceWorker" in navigator)||!("PushManager" in window))return null;
+ try{swRegistration=await navigator.serviceWorker.register("/sw.js");return swRegistration}catch(e){return null}
+}
+async function enablePush(){
+ var b=$("pushEnable");b.disabled=true;
+ try{
+  if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window))throw new Error("Этот браузер не поддерживает фоновые уведомления.");
+  var permission=Notification.permission;
+  if(permission==="default")permission=await Notification.requestPermission();
+  if(permission!=="granted")throw new Error("Разрешите уведомления для этого сайта в настройках браузера.");
+  var reg=await registerPushWorker();if(!reg)throw new Error("Не удалось зарегистрировать фоновый обработчик.");
+  var kr=await fetch("/api/push",{cache:"no-store"});if(!kr.ok)throw new Error("Сервер уведомлений пока не настроен.");
+  var cfg=await kr.json();if(!cfg.publicKey)throw new Error("На сервере не задан VAPID_PUBLIC_KEY.");
+  var sub=await reg.pushManager.getSubscription();
+  if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlB64Bytes(cfg.publicKey)});
+  var sr=await fetch("/api/push",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({room:room,deviceId:myId,subscription:sub.toJSON()})});
+  if(!sr.ok)throw new Error("Не удалось сохранить подписку на уведомления.");
+  b.textContent="Уведомления включены";
+ }catch(e){alert(e.message||"Не удалось включить уведомления.");b.textContent="Включить уведомления"}
+ finally{b.disabled=false}
+}
 async function derive(p){
  room=hex(await crypto.subtle.digest("SHA-256",enc.encode("balabolka-room:"+p)));
  var base=await crypto.subtle.importKey("raw",enc.encode(p),"PBKDF2",false,["deriveKey"]);
@@ -213,13 +239,12 @@ async function start(p,n,remember){
  nick=n.trim();$("me").textContent=nick;$("av").textContent=ini(nick);$("av").style.background=col(nick);await derive(p);
  try{if(remember)localStorage.setItem("bb",JSON.stringify({n:nick,p:p}));else localStorage.removeItem("bb")}catch(e){}
  $("roomName").textContent="Комната "+room.slice(0,4);
+ registerPushWorker();
  $("login").classList.add("hide");$("chat").classList.remove("hide");
  log.innerHTML="";seen={};messageNodes={};receiptSent={};pendingRead={};last="";lastDay="";loaded=false;restart();
 }
-$("enter").onclick=function(){
- if("Notification" in window&&Notification.permission==="default"){try{Notification.requestPermission()}catch(e){}}
- start($("phrase").value,$("nick").value,$("rem").checked)
-};
+$("enter").onclick=function(){start($("phrase").value,$("nick").value,$("rem").checked)};
+$("pushEnable").onclick=enablePush;
 $("phrase").addEventListener("keydown",function(e){if(e.key==="Enter")$("enter").click()});
 $("exit").onclick=function(){loopId++;try{localStorage.removeItem("bb")}catch(e){}$("chat").classList.add("hide");$("login").classList.remove("hide");$("phrase").value="";key=null};
 async function send(){
@@ -237,7 +262,7 @@ async function send(){
  var m={n:nick,t:t,ts:Date.now(),id:myId,mid:Math.random().toString(36).slice(2,10),a:attachments};
  var w=add(m.mid,m,true,false);
  try{
-  var r=await fetch(API+"?r="+room,{method:"POST",body:await seal(m)});
+  var r=await fetch(API+"?r="+room,{method:"POST",headers:{"X-Chat-Device":myId},body:await seal(m)});
   if(!r.ok)throw 0;setState(true);
  }catch(e){if(w)w.remove();delete seen[m.mid];delete messageNodes[m.mid];setState(false);$("txt").value=t;selectedFiles=files;renderFiles();grow();$("txt").focus()}
 }
