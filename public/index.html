@@ -38,15 +38,15 @@ button,textarea,input{font:inherit;color:inherit}.hide{display:none!important}
 .status{display:flex;align-items:center;gap:8px;font-size:14px}
 .dot{width:9px;height:9px;border-radius:50%;background:#58d39b;display:inline-block;flex:none}.dot.off{background:#e8a33c}
 .out{margin-top:auto;background:transparent;border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:8px;height:40px;cursor:pointer;font-weight:500}
-.out:hover{background:rgba(255,255,255,.1)}
+.out:hover{background:rgba(255,255,255,.1)}.out:disabled{opacity:.62;cursor:not-allowed}
 #pushEnable{border-color:rgba(255,255,255,.55);padding:0 10px;white-space:nowrap;font-size:13px}
 .main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .top{padding:16px 28px;background:var(--card);border-bottom:1px solid var(--line)}
 .top b{font-weight:600;font-size:16px;display:block}.top span{font-size:13px;color:var(--mute)}
 #log{flex:1;min-height:0;overflow-y:auto;padding:12px 28px 20px;display:flex;flex-direction:column;-webkit-overflow-scrolling:touch}
 .row{display:flex;gap:12px;padding:8px 0;max-width:780px;width:100%;margin:0 auto}
-.av{flex:none;width:36px;height:36px;border-radius:8px;color:#fff;font-weight:600;font-size:14px;display:flex;align-items:center;justify-content:center}
-.bd{min-width:0}.row.me .bd{border-left:3px solid var(--brass);padding-left:10px}
+.av{flex:none;width:36px;height:36px;border-radius:50%;color:#fff;font-weight:700;font-size:13px;letter-spacing:.02em;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.12);border:2px solid rgba(255,255,255,.72)}
+.bd{min-width:0}.row.me .bd{padding-left:0}
 .hd{display:flex;gap:10px;align-items:baseline}.who{font-weight:600}
 time{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
 .tx{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -71,8 +71,8 @@ textarea:focus{border-color:var(--green2);box-shadow:0 0 0 3px rgba(27,86,72,.18
 @media(max-width:820px){
  #login{grid-template-columns:1fr}.intro{padding:28px 24px;gap:20px}.intro ul{display:none}
  #chat{grid-template-columns:1fr;grid-template-rows:auto 1fr}
- .rail{flex-direction:row;align-items:center;gap:14px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
- .rail .sect,.rail .brand,.rail .whoblock{display:none}.rail .roomblock{flex:1;min-width:0}.out{margin:0;padding:0 14px}
+ .rail{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"room exit" "state push";align-items:center;column-gap:12px;row-gap:8px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
+ .rail .sect,.rail .brand,.rail .whoblock{display:none}.rail .roomblock{grid-area:room;min-width:0}.rail .roomblock .sect{display:block;font-size:10px;line-height:1;margin-bottom:2px}.rail #state{grid-area:state;min-width:0;font-size:11px;line-height:1.2;white-space:normal}.rail #pushEnable{grid-area:push;max-width:100%;height:32px;padding:0 9px;font-size:11px;white-space:nowrap}.rail #exit{grid-area:exit;justify-self:end;margin:0;padding:0 14px;height:36px;white-space:nowrap}.out{margin:0}
  .top{display:none}#log{padding:8px 16px 16px}.comp{padding:10px 16px calc(12px + env(safe-area-inset-bottom))}}
 </style></head><body>
 <div id="login">
@@ -90,10 +90,10 @@ textarea:focus{border-color:var(--green2);box-shadow:0 0 0 3px rgba(27,86,72,.18
 </div>
 <div id="chat" class="hide">
  <aside class="rail"><div class="brand">Мессенджер (BETA)</div>
-  <div class="roomblock"><div class="sect">Комната</div><div class="val" id="roomName"></div></div>
+  <div class="roomblock"><div class="sect">Чат</div><div class="val" id="roomName"></div></div>
   <div class="whoblock"><div class="sect">Вы вошли как</div><div class="who-me"><div class="av" id="av"></div><div class="val" id="me"></div></div></div>
   <div class="status" id="state"></div>
-  <button class="out" id="pushEnable" type="button">Включить уведомления</button>
+  <button class="out" id="pushEnable" type="button" disabled aria-disabled="true" title="Сервер уведомлений пока не настроен">Уведомления: скоро</button>
   <button class="out" id="exit">Выйти</button></aside>
  <div class="main">
   <div class="top"><b>Общий чат</b><span>Сообщения шифруются на вашем устройстве</span></div>
@@ -238,7 +238,7 @@ async function start(p,n,remember){
  if(p.length<6){$("err").textContent="Фраза слишком короткая: нужно хотя бы 6 символов.";return}
  nick=n.trim();$("me").textContent=nick;$("av").textContent=ini(nick);$("av").style.background=col(nick);await derive(p);
  try{if(remember)localStorage.setItem("bb",JSON.stringify({n:nick,p:p}));else localStorage.removeItem("bb")}catch(e){}
- $("roomName").textContent="Комната "+room.slice(0,4);
+ $("roomName").textContent=room.slice(0,4).toUpperCase();
  registerPushWorker();
  $("login").classList.add("hide");$("chat").classList.remove("hide");
  log.innerHTML="";seen={};messageNodes={};receiptSent={};pendingRead={};last="";lastDay="";loaded=false;restart();
