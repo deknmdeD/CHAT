@@ -69,12 +69,10 @@ export default async (req) => {
                   await new Promise((resolve) => setTimeout(resolve, 300));
                   continue;
                 }
-                console.error("Web Push delivery failed:", status || (err && err.message) || "unknown error");
                 return;
               }
             }
           } catch (err) {
-            console.error("Web Push subscription processing failed:", (err && err.message) || "unknown error");
             // A damaged subscription must not affect delivery to other devices or chat.
           }
         }));
