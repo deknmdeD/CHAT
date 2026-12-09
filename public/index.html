@@ -108,7 +108,7 @@ function ini(n){var p=n.trim().split(/\s+/);return ((p[0]||"?")[0]+(p[1]?p[1][0]
 var log=$("log"),lastDay="";
 function atBottom(){return log.scrollHeight-log.scrollTop-log.clientHeight<90}
 function add(k,m,mine,live){
- if(seen[k])return;seen[k]=1;var stick=atBottom()||mine;
+ if(seen[k])return null;seen[k]=1;var stick=atBottom()||mine;
  var empty=log.querySelector(".empty");if(empty)empty.remove();
  var d=new Date(m.ts),day=d.toLocaleDateString("ru",{day:"numeric",month:"long"});
  if(day!==lastDay){lastDay=day;var dv=document.createElement("div");dv.className="day";dv.textContent=day;log.appendChild(dv)}
@@ -123,20 +123,30 @@ function add(k,m,mine,live){
  bd.appendChild(hd);bd.appendChild(tx);w.appendChild(av);w.appendChild(bd);
  log.appendChild(w);if(stick)log.scrollTop=log.scrollHeight;
  if(!mine&&live&&document.hidden){unread++;document.title="("+unread+") "+baseTitle}
+ return w;
 }
 function setState(ok){$("state").innerHTML='<i class="dot'+(ok?"":" off")+'"></i>'+(ok?"Соединение установлено":"Нет соединения")}
-async function poll(first){
- try{
-  var r=await fetch(API+"?r="+room+"&after="+encodeURIComponent(last),{cache:"no-store"});
-  if(!r.ok)throw 0;var list=await r.json();setState(true);
-  var out=[];for(var i=0;i<list.length;i++){var m=await open(list[i].v);if(m)out.push({k:list[i].k,m:m});last=list[i].k}
-  out.sort(function(a,b){return a.m.ts-b.m.ts});
-  out.forEach(function(x){add(x.k,x.m,x.m.n===nick&&x.m.id===myId,!first)});
-  if(first&&!out.length&&!log.children.length){log.innerHTML='<div class="empty">Сообщений пока нет.<br>Напишите первым.</div>'}
- }catch(e){setState(false)}
- clearTimeout(timer);timer=setTimeout(poll,document.hidden?9000:2500);
+var myId=(function(){try{var v=localStorage.getItem("bbid");if(!v){v=Math.random().toString(36).slice(2,10);localStorage.setItem("bbid",v)}return v}catch(e){return Math.random().toString(36).slice(2,8)}})();
+var loopId=0,loaded=false;
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
+// Один цикл опроса. Видимая вкладка держит запрос «на ожидании»: сервер отвечает сразу, как придёт новое сообщение.
+async function loop(id){
+ while(id===loopId){
+  try{
+   var r=await fetch(API+"?r="+room+"&after="+encodeURIComponent(last)+"&wait="+(document.hidden||!loaded?0:1),{cache:"no-store"});
+   if(id!==loopId)return;if(!r.ok)throw 0;
+   var list=await r.json();setState(true);
+   var out=[];
+   for(var i=0;i<list.length;i++){var m=await open(list[i].v);if(list[i].k>last)last=list[i].k;if(m)out.push({k:list[i].k,m:m})}
+   if(id!==loopId)return;
+   out.sort(function(a,b){return a.m.ts-b.m.ts});
+   out.forEach(function(x){add(x.m.mid||x.k,x.m,x.m.id===myId,loaded)});
+   if(!loaded){loaded=true;if(!log.children.length)log.innerHTML='<div class="empty">Сообщений пока нет.<br>Напишите первым.</div>'}
+   if(document.hidden)await sleep(10000);
+  }catch(e){if(id!==loopId)return;setState(false);await sleep(3000)}
+ }
 }
-var myId=Math.random().toString(36).slice(2,8);
+function restart(){loopId++;loop(loopId)}
 async function start(p,n,remember){
  $("err").textContent="";
  if(n.trim().length<1){$("err").textContent="Введите имя.";return}
@@ -145,24 +155,25 @@ async function start(p,n,remember){
  try{if(remember)localStorage.setItem("bb",JSON.stringify({n:nick,p:p}));else localStorage.removeItem("bb")}catch(e){}
  $("roomName").textContent="Комната "+room.slice(0,4);
  $("login").classList.add("hide");$("chat").classList.remove("hide");
- log.innerHTML="";seen={};last="";lastDay="";poll(true);
+ log.innerHTML="";seen={};last="";lastDay="";loaded=false;restart();
 }
 $("enter").onclick=function(){start($("phrase").value,$("nick").value,$("rem").checked)};
 $("phrase").addEventListener("keydown",function(e){if(e.key==="Enter")$("enter").click()});
-$("exit").onclick=function(){clearTimeout(timer);try{localStorage.removeItem("bb")}catch(e){}$("chat").classList.add("hide");$("login").classList.remove("hide");$("phrase").value="";key=null};
+$("exit").onclick=function(){loopId++;try{localStorage.removeItem("bb")}catch(e){}$("chat").classList.add("hide");$("login").classList.remove("hide");$("phrase").value="";key=null};
 async function send(){
  var t=$("txt").value.trim();if(!t||!key)return;$("txt").value="";grow();
- var m={n:nick,t:t,ts:Date.now(),id:myId};
+ var m={n:nick,t:t,ts:Date.now(),id:myId,mid:Math.random().toString(36).slice(2,10)};
+ var w=add(m.mid,m,true,false);   // сообщение появляется сразу, до ответа сервера
  try{
   var r=await fetch(API+"?r="+room,{method:"POST",body:await seal(m)});
-  if(!r.ok)throw 0;var j=await r.json();add(j.k,m,true,false);if(j.k>last)last=j.k;setState(true);
- }catch(e){setState(false);$("txt").value=t;$("txt").focus()}
+  if(!r.ok)throw 0;setState(true);
+ }catch(e){if(w)w.remove();delete seen[m.mid];setState(false);$("txt").value=t;grow();$("txt").focus()}
 }
 $("f").addEventListener("submit",function(e){e.preventDefault();send()});
 $("txt").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&matchMedia("(hover:hover)").matches){e.preventDefault();send()}});
 function grow(){var t=$("txt");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,140)+"px"}
 $("txt").addEventListener("input",grow);
-document.addEventListener("visibilitychange",function(){if(!document.hidden){unread=0;document.title=baseTitle;if(key)poll()}});
+document.addEventListener("visibilitychange",function(){if(!document.hidden){unread=0;document.title=baseTitle;if(key)restart()}});
 try{var s=JSON.parse(localStorage.getItem("bb")||"null");if(s&&s.p){$("nick").value=s.n;$("phrase").value=s.p;start(s.p,s.n,true)}}catch(e){}
 })();
 </script></body></html>

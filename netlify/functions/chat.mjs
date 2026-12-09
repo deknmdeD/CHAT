@@ -1,32 +1,49 @@
 import { getStore } from "@netlify/blobs";
 
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const DAY = 864e5;
+const dayOf = (ts) => new Date(ts).toISOString().slice(0, 10).replace(/-/g, "");
+
+// Сообщения лежат по дням: room/YYYYMMDD/ts-rand. Опрос смотрит только свежие дни, а не всю историю.
+async function fresh(store, r, after) {
+  const parts = after.split("/");
+  const afterTs = parts.length === 3 ? parseInt(parts[2], 10) : 0;
+  const from = afterTs > 0 ? afterTs : Date.now() - 6 * DAY;
+  const days = [];
+  for (let t = from; dayOf(t) <= dayOf(Date.now()); t += DAY) days.push(dayOf(t));
+  if (!days.includes(dayOf(Date.now()))) days.push(dayOf(Date.now()));
+  const lists = await Promise.all([...new Set(days)].map((d) => store.list({ prefix: `${r}/${d}/` })));
+  return lists.flatMap((l) => l.blobs.map((b) => b.key)).sort().filter((k) => k > after).slice(-100);
+}
 
 export default async (req) => {
   const u = new URL(req.url);
   const r = u.searchParams.get("r") || "";
   if (!/^[a-f0-9]{64}$/.test(r)) return json({ error: "bad room" }, 400);
-  const store = getStore("balabolka");
+  const store = getStore({ name: "balabolka", consistency: "strong" });
 
   if (req.method === "POST") {
     const body = await req.text();
     if (!body || body.length > 20000) return json({ error: "bad size" }, 413);
-    const k = `${r}/${String(Date.now()).padStart(13, "0")}-${Math.random().toString(36).slice(2, 7)}`;
+    const now = Date.now();
+    const k = `${r}/${dayOf(now)}/${String(now).padStart(13, "0")}-${Math.random().toString(36).slice(2, 7)}`;
     await store.set(k, body);
     return json({ k });
   }
 
   if (req.method === "GET") {
     const after = u.searchParams.get("after") || "";
-    const { blobs } = await store.list({ prefix: r + "/" });
-    let keys = blobs.map((b) => b.key).sort().filter((k) => k > after);
-    keys = keys.slice(-100);
-    const out = [];
-    for (const k of keys) {
-      const v = await store.get(k, { type: "text" });
-      if (v) out.push({ k, v });
+    const wait = u.searchParams.get("wait") === "1";
+    const deadline = Date.now() + (wait ? 5000 : 0);
+    let keys = [];
+    for (;;) {
+      keys = await fresh(store, r, after);
+      if (keys.length || Date.now() >= deadline) break;
+      await sleep(600);
     }
-    return json(out);
+    const out = await Promise.all(keys.map(async (k) => ({ k, v: await store.get(k, { type: "text" }) })));
+    return json(out.filter((x) => x.v));
   }
   return json({ error: "method" }, 405);
 };
