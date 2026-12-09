@@ -93,7 +93,7 @@ textarea:focus{border-color:var(--green2);box-shadow:0 0 0 3px rgba(27,86,72,.18
   <div class="roomblock"><div class="sect">Чат</div><div class="val" id="roomName"></div></div>
   <div class="whoblock"><div class="sect">Вы вошли как</div><div class="who-me"><div class="av" id="av"></div><div class="val" id="me"></div></div></div>
   <div class="status" id="state"></div>
-  <button class="out" id="pushEnable" type="button">Включить уведомления</button>
+  <button class="out" id="pushEnable" type="button" disabled aria-disabled="true" title="Сервер уведомлений пока не настроен">Уведомления: скоро</button>
   <button class="out" id="exit">Выйти</button></aside>
  <div class="main">
   <div class="top"><b>Общий чат</b><span>Сообщения шифруются на вашем устройстве</span></div>
@@ -109,36 +109,29 @@ function hex(b){return Array.from(new Uint8Array(b)).map(function(x){return x.to
 function b64(u){var s="";u.forEach(function(c){s+=String.fromCharCode(c)});return btoa(s)}
 function unb64(s){return Uint8Array.from(atob(s),function(c){return c.charCodeAt(0)})}
 function urlB64Bytes(s){var p="=".repeat((4-s.length%4)%4);return Uint8Array.from(atob((s+p).replace(/-/g,"+").replace(/_/g,"/")),function(c){return c.charCodeAt(0)})}
-var swRegistration=null,pushBusy=false;
+var swRegistration=null;
 async function registerPushWorker(){
  if(!("serviceWorker" in navigator)||!("PushManager" in window))return null;
- try{
-  swRegistration=await navigator.serviceWorker.register("/sw.js",{scope:"/"});
-  await navigator.serviceWorker.ready;
-  if(swRegistration.update)swRegistration.update().catch(function(){});
-  return swRegistration;
- }catch(e){return null}
+ try{swRegistration=await navigator.serviceWorker.register("/sw.js");return swRegistration}catch(e){return null}
 }
-async function syncPushSubscription(askPermission){
- var b=$("pushEnable");
- if(pushBusy)return false;pushBusy=true;b.disabled=true;
+async function enablePush(){
+ var b=$("pushEnable");b.disabled=true;
  try{
-  if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window))throw new Error("Этот браузер не поддерживает Web Push.");
+  if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window))throw new Error("Этот браузер не поддерживает фоновые уведомления.");
   var permission=Notification.permission;
-  if(permission==="default"&&askPermission)permission=await Notification.requestPermission();
-  if(permission!=="granted"){b.textContent="Включить уведомления";if(askPermission)throw new Error("Разрешите уведомления для этого сайта в настройках браузера.");return false}
-  var reg=await registerPushWorker();if(!reg)throw new Error("Не удалось зарегистрировать Service Worker.");
-  var kr=await fetch("/api/push",{cache:"no-store"});if(!kr.ok)throw new Error("Сервер уведомлений не настроен (проверьте VAPID-ключи).");
+  if(permission==="default")permission=await Notification.requestPermission();
+  if(permission!=="granted")throw new Error("Разрешите уведомления для этого сайта в настройках браузера.");
+  var reg=await registerPushWorker();if(!reg)throw new Error("Не удалось зарегистрировать фоновый обработчик.");
+  var kr=await fetch("/api/push",{cache:"no-store"});if(!kr.ok)throw new Error("Сервер уведомлений пока не настроен.");
   var cfg=await kr.json();if(!cfg.publicKey)throw new Error("На сервере не задан VAPID_PUBLIC_KEY.");
   var sub=await reg.pushManager.getSubscription();
   if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlB64Bytes(cfg.publicKey)});
   var sr=await fetch("/api/push",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({room:room,deviceId:myId,subscription:sub.toJSON()})});
-  if(!sr.ok)throw new Error("Не удалось сохранить Push-подписку ("+sr.status+").");
-  b.textContent="Уведомления включены";return true;
- }catch(e){b.textContent="Включить уведомления";if(askPermission)alert(e.message||"Не удалось включить уведомления.");return false}
- finally{pushBusy=false;b.disabled=false}
+  if(!sr.ok)throw new Error("Не удалось сохранить подписку на уведомления.");
+  b.textContent="Уведомления включены";
+ }catch(e){alert(e.message||"Не удалось включить уведомления.");b.textContent="Включить уведомления"}
+ finally{b.disabled=false}
 }
-async function enablePush(){await syncPushSubscription(true)}
 async function derive(p){
  room=hex(await crypto.subtle.digest("SHA-256",enc.encode("balabolka-room:"+p)));
  var base=await crypto.subtle.importKey("raw",enc.encode(p),"PBKDF2",false,["deriveKey"]);

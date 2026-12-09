@@ -31,7 +31,7 @@ export default async (req) => {
     const k = `${r}/${dayOf(now)}/${String(now).padStart(13, "0")}-${Math.random().toString(36).slice(2, 7)}`;
     await store.set(k, body);
 
-    // Push is a best-effort side channel. The encrypted chat message is stored first.
+    // Push is an optional side channel: the normal message write succeeds even if push is unavailable.
     const senderDevice = req.headers.get("x-chat-device") || "";
     const publicKey = process.env.VAPID_PUBLIC_KEY;
     const privateKey = process.env.VAPID_PRIVATE_KEY;
@@ -40,44 +40,20 @@ export default async (req) => {
       try {
         webpush.setVapidDetails(subject, publicKey, privateKey);
         const subscriptions = await store.list({ prefix: `${r}/push/` });
-        const payload = JSON.stringify({
-          title: "Новое сообщение",
-          body: "У вас новое сообщение",
-          url: "/",
-          sentAt: now
-        });
+        const payload = JSON.stringify({ title: "Новое сообщение", body: "У вас новое сообщение", url: "/" });
         await Promise.all(subscriptions.blobs.map(async (blob) => {
-          let saved;
           try {
-            saved = JSON.parse(await store.get(blob.key, { type: "text" }));
+            const saved = JSON.parse(await store.get(blob.key, { type: "text" }));
             if (!saved || saved.deviceId === senderDevice || !saved.subscription) return;
-            // Retry transient push-service failures once; expired endpoints are removed.
-            for (let attempt = 0; attempt < 2; attempt++) {
-              try {
-                await webpush.sendNotification(saved.subscription, payload, {
-                  TTL: 60 * 60,
-                  urgency: "high"
-                });
-                return;
-              } catch (err) {
-                const status = Number(err && err.statusCode);
-                if (status === 404 || status === 410) {
-                  await store.delete(blob.key).catch(() => {});
-                  return;
-                }
-                if (attempt === 0 && (!status || status === 429 || status >= 500)) {
-                  await new Promise((resolve) => setTimeout(resolve, 300));
-                  continue;
-                }
-                return;
-              }
-            }
+            await webpush.sendNotification(saved.subscription, payload, { TTL: 60 * 60 });
           } catch (err) {
-            // A damaged subscription must not affect delivery to other devices or chat.
+            if (err && (err.statusCode === 404 || err.statusCode === 410)) {
+              await store.delete(blob.key).catch(() => {});
+            }
           }
         }));
       } catch (err) {
-        // Push configuration/provider errors must not change the existing chat API result.
+        // Do not change the result of the existing chat API if push delivery fails.
       }
     }
     return json({ k });

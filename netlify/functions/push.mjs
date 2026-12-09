@@ -9,9 +9,7 @@ const json = (o, s = 200) => new Response(JSON.stringify(o), {
 export default async (req) => {
   const publicKey = process.env.VAPID_PUBLIC_KEY || "";
   if (req.method === "GET") {
-    if (!publicKey || !process.env.VAPID_PRIVATE_KEY) {
-      return json({ error: "push_not_configured" }, 503);
-    }
+    if (!publicKey) return json({ error: "push_not_configured" }, 503);
     return json({ publicKey });
   }
   if (req.method !== "POST") return json({ error: "method" }, 405);
@@ -24,12 +22,10 @@ export default async (req) => {
   if (!/^[a-f0-9]{64}$/.test(room) || !/^[a-zA-Z0-9_-]{4,64}$/.test(deviceId)) {
     return json({ error: "bad_request" }, 400);
   }
-  let endpoint;
-  try { endpoint = new URL(subscription && subscription.endpoint); } catch {}
-  if (!endpoint || endpoint.protocol !== "https:" ||
+  if (!subscription || typeof subscription.endpoint !== "string" ||
+      !subscription.endpoint.startsWith("https://") ||
       !subscription.keys || typeof subscription.keys.p256dh !== "string" ||
-      typeof subscription.keys.auth !== "string" ||
-      subscription.keys.p256dh.length < 20 || subscription.keys.auth.length < 10) {
+      typeof subscription.keys.auth !== "string") {
     return json({ error: "bad_subscription" }, 400);
   }
   const store = getStore({ name: "balabolka", consistency: "strong" });
